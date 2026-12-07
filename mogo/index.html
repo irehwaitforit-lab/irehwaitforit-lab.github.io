@@ -55,6 +55,13 @@
   .three.on{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:700}
   @media (max-width:900px){.omr{grid-template-columns:1fr 1fr}}
   @media (max-width:560px){.omr{grid-template-columns:1fr}.bub{width:38px;height:38px;font-size:15px}.omr-row{gap:8px}}
+  .omr:focus{outline:none;border-color:var(--main);box-shadow:0 0 0 3px var(--main-soft)}
+  .omr-row{border-radius:8px;padding-left:2px;padding-right:2px}
+  .omr-row.cur{background:#fff3c4;box-shadow:inset 3px 0 0 var(--accent)}
+  .omr:not(:focus) .omr-row.cur{background:#fff9e3}
+  .keyhelp{font-size:12.5px;color:var(--sub);background:#f3f5ff;border-radius:9px;padding:7px 11px;margin-bottom:8px;line-height:1.9}
+  .keyhelp b{color:var(--main);margin-right:6px}
+  kbd{display:inline-block;min-width:20px;text-align:center;font:600 11.5px/1.5 Pretendard,sans-serif;padding:0 5px;border:1px solid #cdd2e0;border-bottom-width:2px;border-radius:5px;background:#fff;color:var(--ink)}
   details summary{cursor:pointer;font-weight:600;color:var(--main);margin:6px 0}
 
   /* ===== Report ===== */
@@ -145,8 +152,9 @@
       <div><label>시행일</label><input id="ex-date" type="date"></div>
     </div>
     <div style="margin-top:14px">
-      <label>정답 체크 — 번호를 누르고, 3점 문항은 오른쪽 '3점'도 눌러 주세요</label>
-      <div class="omr" id="ex-omr"></div>
+      <label>정답 입력 — 아래 칸을 누르고 키보드로 숫자만 쭉 치면 돼요 (마우스 클릭도 가능)</label>
+      <div class="keyhelp"><b>⌨ 키보드 입력</b> 숫자 <kbd>1</kbd>~<kbd>5</kbd> → 다음 문항으로 자동 이동 · <kbd>0</kbd> 또는 <kbd>Space</kbd> 빈칸 · <kbd>Backspace</kbd> 이전 지우기 · <kbd>←</kbd><kbd>→</kbd> 이동 · <kbd>+</kbd> 방금 친 문항 3점 표시</div>
+      <div class="omr" id="ex-omr" tabindex="0"></div>
       <div class="row" style="gap:18px;margin-top:6px"><span class="hint" id="ex-key-count">0 / 45</span><span class="hint" id="ex-total">총점: -</span></div>
       <details>
         <summary>+ 숫자로 붙여넣기 (해설지에서 복사할 때)</summary>
@@ -184,20 +192,18 @@
 <!-- ===== 2. 성적 입력 ===== -->
 <section class="tab" id="tab-score">
   <h2>학생 성적 입력</h2>
-  <p class="desc">학생이 고른 답(1~5)을 45개 입력하면 자동 채점돼요. 안 푼 문항은 0으로 써 주세요. 같은 시험을 본 학생들끼리 반 평균·순위가 계산돼요.</p>
+  <p class="desc">학생이 고른 답을 키보드로 쭉 치면 자동 채점돼요. 안 푼 문항은 0이나 스페이스. 같은 시험을 본 학생들끼리 반 평균·순위가 계산돼요.</p>
   <div class="card">
     <div class="grid2">
       <div><label>시험</label><select id="sc-exam"></select></div>
       <div><label>학생 이름</label><input id="sc-name" placeholder="예: 김다원"></div>
     </div>
     <div style="margin-top:14px">
-      <label>학생 답안 체크 — 안 푼 문항은 비워 두면 돼요</label>
-      <div class="omr" id="sc-omr"></div>
+      <label>학생 답안 입력 — 이름 쓰고 <kbd>Enter</kbd> → 숫자만 쭉 → 다 치면 <kbd>Enter</kbd>로 저장</label>
+      <div class="keyhelp"><b>⌨ 키보드 입력</b> 숫자 <kbd>1</kbd>~<kbd>5</kbd> → 다음 문항으로 자동 이동 · <kbd>0</kbd> 또는 <kbd>Space</kbd> 빈칸 · <kbd>Backspace</kbd> 이전 지우기 · <kbd>←</kbd><kbd>→</kbd> 이동</div>
+      <div class="omr" id="sc-omr" tabindex="0"></div>
       <div class="hint" id="sc-count">0 / 45</div>
-      <details>
-        <summary>+ 숫자로 빠르게 입력</summary>
-        <input id="sc-ans" class="mono" style="margin-top:8px" placeholder="예: 345124532151234...  (안 푼 문항은 0)">
-      </details>
+      <input type="hidden" id="sc-ans">
     </div>
     <div class="row" style="margin-top:14px">
       <button class="btn" id="sc-save">채점하고 저장</button>
@@ -352,25 +358,50 @@ function difficultyMap(exam, classResults){
 
 /* ================= OMR 체크 ================= */
 const CIRC='①②③④⑤';
-function buildOMR(el, withThree, onChange){
+function buildOMR(el, withThree, onChange, onEnter){
   let h='';
   for(let c=0;c<3;c++){
     h+='<div class="omr-col">';
     for(let q=c*15+1;q<=c*15+15;q++){
       h+=`<div class="omr-row" data-q="${q}"><span class="qn">${q}</span>`+
-        [1,2,3,4,5].map(v=>`<button type="button" class="bub" data-v="${v}" aria-label="${q}번 ${v}">${CIRC[v-1]}</button>`).join('')+
-        (withThree?'<button type="button" class="three">3점</button>':'')+'</div>';
+        [1,2,3,4,5].map(v=>`<button type="button" tabindex="-1" class="bub" data-v="${v}" aria-label="${q}번 ${v}">${CIRC[v-1]}</button>`).join('')+
+        (withThree?'<button type="button" tabindex="-1" class="three">3점</button>':'')+'</div>';
     }
     h+='</div>';
   }
   el.innerHTML=h;
+  omrFocus(el,1);
+  const row=q=>el.querySelector(`.omr-row[data-q="${q}"]`);
+  const pick=(q,v)=>row(q).querySelectorAll('.bub').forEach(b=>b.classList.toggle('on',b.dataset.v===String(v)));
+  el.addEventListener('mousedown',e=>{ if(e.target.closest('button')) e.preventDefault(); el.focus(); });
   el.addEventListener('click',e=>{
     const b=e.target.closest('button'); if(!b) return;
-    const row=b.closest('.omr-row');
+    const r=b.closest('.omr-row'), q=+r.dataset.q;
     if(b.classList.contains('three')) b.classList.toggle('on');
-    else{ const was=b.classList.contains('on'); row.querySelectorAll('.bub').forEach(x=>x.classList.remove('on')); if(!was) b.classList.add('on'); }
+    else{ const was=b.classList.contains('on'); pick(q, was?0:b.dataset.v); omrFocus(el, was?q:q+1); }
     onChange();
   });
+  el.addEventListener('keydown',e=>{
+    if(e.isComposing||e.ctrlKey||e.metaKey||e.altKey) return;
+    let q=el._cur, k=e.key;
+    if(/^[1-5]$/.test(k)){ if(q>45) q=45; pick(q,k); omrFocus(el,q+1); }
+    else if(k==='0'||k===' '){ if(q>45) q=45; pick(q,0); omrFocus(el,q+1); }
+    else if(k==='Backspace'){ const t=Math.max(1,q-1); pick(t,0); omrFocus(el,t); }
+    else if(k==='Delete'){ if(q<=45) pick(q,0); }
+    else if(k==='ArrowLeft'||k==='ArrowUp') omrFocus(el,q-1);
+    else if(k==='ArrowRight'||k==='ArrowDown') omrFocus(el,q+1);
+    else if(k==='Home') omrFocus(el,1);
+    else if(withThree && (k==='+'||k==='*'||k==='=')){ const t=Math.min(45,Math.max(1,q-1)); row(t).querySelector('.three').classList.toggle('on'); }
+    else if(k==='Enter'){ if(onEnter){ e.preventDefault(); onEnter(); } return; }
+    else return;
+    e.preventDefault(); onChange();
+  });
+}
+function omrFocus(el,q){
+  el._cur=Math.max(1,Math.min(46,q));
+  el.querySelectorAll('.omr-row').forEach(r=>r.classList.toggle('cur',+r.dataset.q===el._cur));
+  const r=el.querySelector('.omr-row.cur');
+  if(r && document.activeElement===el){ const b=r.getBoundingClientRect(); if(b.bottom>innerHeight-20||b.top<70) r.scrollIntoView({block:'center'}); }
 }
 const omrGet=el=>[...el.querySelectorAll('.omr-row')].map(r=>{const o=r.querySelector('.bub.on');return o?o.dataset.v:'0';}).join('');
 const omrThree=el=>[...el.querySelectorAll('.three.on')].map(b=>+b.closest('.omr-row').dataset.q);
@@ -384,14 +415,16 @@ function omrSet(el,str,three){
 const filled=s=>(s.match(/[1-5]/g)||[]).length;
 
 buildOMR($('ex-omr'),true,()=>{ $('ex-key').value=omrGet($('ex-omr')); $('ex-three').value=omrThree($('ex-omr')).join(', '); updateExamHints(); });
-buildOMR($('sc-omr'),false,()=>{ $('sc-ans').value=omrGet($('sc-omr')); updateScoreHint(); });
+buildOMR($('sc-omr'),false,()=>{ $('sc-ans').value=omrGet($('sc-omr')); updateScoreHint(); },()=>$('sc-save').click());
+$('sc-name').addEventListener('keydown',e=>{ if(e.key==='Enter'&&!e.isComposing){ e.preventDefault(); omrFocus($('sc-omr'),1); $('sc-omr').focus(); }});
+$('ex-name').addEventListener('keydown',e=>{ if(e.key==='Enter'&&!e.isComposing){ e.preventDefault(); omrFocus($('ex-omr'),1); $('ex-omr').focus(); }});
 $('ex-key').addEventListener('input',()=>omrSet($('ex-omr'),digits($('ex-key').value),null));
 $('ex-three').addEventListener('input',()=>omrSet($('ex-omr'),digits($('ex-key').value),nums($('ex-three').value)));
-$('sc-ans').addEventListener('input',()=>{omrSet($('sc-omr'),digits($('sc-ans').value),null);updateScoreHint();});
 function updateScoreHint(){
   const a=digits($('sc-ans').value).padEnd(45,'0').slice(0,45), n=filled(a);
   const exam=DB.exams.find(e=>e.id===$('sc-exam').value);
-  let t=`체크 ${n} / 45`;
+  const cur=$('sc-omr')._cur;
+  let t=`입력 ${n} / 45`+(cur<=45?` · 지금 ${cur}번`:' · 끝! Enter로 저장');
   if(exam&&n){ const r=scoreRecord(exam,{answers:a}); t+=` · 지금까지 ${r.score}점`; }
   $('sc-count').textContent=t;
 }
@@ -401,14 +434,14 @@ document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>showTab(b.datas
 function showTab(t){
   document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.tab===t));
   document.querySelectorAll('section.tab').forEach(s=>s.classList.toggle('on',s.id==='tab-'+t));
-  if(t==='score') renderScoreTab();
+  if(t==='score'){ renderScoreTab(); setTimeout(()=>$('sc-name').focus(),0); }
   if(t==='report') renderReportSelectors();
   if(t==='exam') renderExamList();
 }
 
 /* ================= 1. 시험 ================= */
 function updateExamHints(){
-  const k=digits($('ex-key').value); const kn=filled(k); $('ex-key-count').textContent=`정답 체크 ${kn} / 45`+(kn===45?' ✓':'');
+  const k=digits($('ex-key').value); const kn=filled(k); const ec=($('ex-omr')||{})._cur; $('ex-key-count').textContent=`정답 ${kn} / 45`+(kn===45?' ✓':'')+(ec&&ec<=45?` · 지금 ${ec}번`:'');
   const three=nums($('ex-three').value).filter(n=>n>=1&&n<=45);
   const t = 90 + new Set(three).size;
   $('ex-total').textContent=`3점 ${new Set(three).size}문항 → 총점 ${t}점`+(t===100?' ✓':' (100점이 되려면 3점 문항이 10개여야 해요)');
@@ -438,7 +471,7 @@ $('ex-save').onclick=()=>{
 $('ex-reset').onclick=()=>resetExamForm(true);
 function resetExamForm(clearMsg){
   ['ex-id','ex-name','ex-date','ex-key','ex-three','ex-natavg','ex-natg1','ex-natrates'].forEach(id=>$(id).value='');
-  omrSet($('ex-omr'),'',[]);
+  omrSet($('ex-omr'),'',[]); omrFocus($('ex-omr'),1);
   if(clearMsg) $('ex-msg').textContent=''; updateExamHints();
 }
 function editExam(id){
@@ -490,7 +523,7 @@ $('sc-save').onclick=()=>{
   save(); const exam=DB.exams.find(e=>e.id===eid);
   const r=scoreRecord(exam,DB.records.find(x=>x.examId===eid&&x.name===$('sc-name').value.trim()));
   m.className='msg ok'; m.textContent=`저장! ${$('sc-name').value.trim()} ${r.score}점 (${grade(r.score)}등급)`;
-  $('sc-name').value=''; $('sc-ans').value=''; omrSet($('sc-omr'),'',null); updateScoreHint(); $('sc-name').focus();
+  $('sc-name').value=''; $('sc-ans').value=''; omrSet($('sc-omr'),'',null); omrFocus($('sc-omr'),1); updateScoreHint(); $('sc-name').focus();
   renderScoreList();
 };
 $('sc-bulk-save').onclick=()=>{
