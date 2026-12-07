@@ -489,13 +489,14 @@ function editExam(id){
 function deleteExam(id){
   const n=DB.records.filter(r=>r.examId===id).length;
   if(!confirm(`이 시험과 학생 성적 ${n}건이 지워져요. 지울까요?`)) return;
+  if(DB.exams.find(e=>e.id===id)?.preset){ DB.removed=[...(DB.removed||[]),id]; }
   DB.exams=DB.exams.filter(e=>e.id!==id); DB.records=DB.records.filter(r=>r.examId!==id); save(); renderExamList();
 }
 function renderExamList(){
   const box=$('ex-list');
   if(!DB.exams.length){box.innerHTML='<div class="empty">아직 등록한 시험이 없어요.</div>';return;}
   box.innerHTML=`<table class="list"><tr><th>시험</th><th>학년</th><th>시행일</th><th>응시</th><th>전국 통계</th><th></th></tr>`+
-    DB.exams.map(e=>`<tr><td><b>${esc(e.name)}</b></td><td>${esc(e.grade)}</td><td>${esc(e.date||'-')}</td>
+    DB.exams.map(e=>`<tr><td><b>${esc(e.name)}</b>${e.preset?' <span class="tag b">로이 등록</span>':''}</td><td>${esc(e.grade)}</td><td>${esc(e.date||'-')}</td>
       <td>${DB.records.filter(r=>r.examId===e.id).length}명</td>
       <td>${e.natRates?'<span class="tag g">정답률</span> ':''}${e.natAvg!=null?'<span class="tag b">평균</span>':''}${!e.natRates&&e.natAvg==null?'-':''}</td>
       <td style="text-align:right"><button class="btn ghost sm" onclick="editExam('${e.id}')">수정</button> <button class="btn danger sm" onclick="deleteExam('${e.id}')">삭제</button></td></tr>`).join('')+`</table>`;
@@ -749,6 +750,12 @@ $('dt-demo').onclick=()=>{
 
 /* ================= 시작 ================= */
 load(); renderExamList(); updateExamHints();
+// 로이가 등록해 둔 시험(exams.json) 자동으로 불러오기
+fetch('exams.json',{cache:'no-store'}).then(r=>r.ok?r.json():[]).then(list=>{
+  const removed=DB.removed||[]; let added=0;
+  (list||[]).forEach(e=>{ if(e&&e.id&&!removed.includes(e.id)&&!DB.exams.some(x=>x.id===e.id)){ DB.exams.push({...e,preset:true}); added++; } });
+  if(added){ save(); renderExamList(); fillExamSelect($('sc-exam'),true); }
+}).catch(()=>{});
 </script>
 </body>
 </html>
