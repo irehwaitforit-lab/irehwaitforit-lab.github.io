@@ -143,6 +143,7 @@
 <!-- ===== 1. 시험 등록 ===== -->
 <section class="tab on" id="tab-exam">
   <h2>시험 등록</h2>
+  <div class="keyhelp" style="margin-bottom:10px"><b>📚 기출은 등록할 필요 없어요</b> 2020~2026 교육청 학평·평가원 모평·수능 영어 <b id="preset-count">0</b>개 시험의 정답과 3점 문항을 로이가 넣어 뒀어요. <b>성적 입력</b> 탭 시험 목록에서 고르기만 하면 돼요. 여기는 사설 모고처럼 목록에 없는 시험만 직접 등록하는 곳이에요.</div>
   <p class="desc">모의고사 정답과 3점 문항을 한 번만 넣어 두면, 학생 답안만 입력해도 자동 채점돼요. 전국 정답률을 넣으면 난이도 분석이 더 정확해져요.</p>
   <div class="card">
     <input type="hidden" id="ex-id">
@@ -503,12 +504,26 @@ function renderExamList(){
 }
 
 /* ================= 2. 성적 입력 ================= */
+let PRESETS=[];
 function fillExamSelect(sel, keep){
   const v=keep?sel.value:'';
-  sel.innerHTML = DB.exams.length? DB.exams.map(e=>`<option value="${e.id}">${esc(e.name)}</option>`).join('') : '<option value="">먼저 시험을 등록해 주세요</option>';
-  if(v && DB.exams.some(e=>e.id===v)) sel.value=v;
+  const mine=DB.exams.map(e=>`<option value="${e.id}">${esc(e.name)}</option>`).join('');
+  let h=mine?`<optgroup label="내 시험">${mine}</optgroup>`:'<option value="">시험을 골라 주세요</option>';
+  const rest=PRESETS.filter(p=>!DB.exams.some(e=>e.id===p.id));
+  ['고1','고2','고3'].forEach(g=>{
+    const l=rest.filter(p=>p.grade===g).sort((a,b)=>(b.date||'').localeCompare(a.date||''));
+    if(l.length) h+=`<optgroup label="${g} 기출 (고르면 바로 채점 준비)">`+l.map(p=>`<option value="${p.id}">${esc(p.name)}</option>`).join('')+'</optgroup>';
+  });
+  sel.innerHTML = h || '<option value="">먼저 시험을 등록해 주세요</option>';
+  if(v && [...sel.options].some(o=>o.value===v)) sel.value=v;
 }
-$('sc-exam').addEventListener('change',()=>{renderScoreList();updateScoreHint();});
+function adoptPreset(id){
+  if(DB.exams.some(e=>e.id===id)) return;
+  const p=PRESETS.find(x=>x.id===id); if(!p) return;
+  DB.removed=(DB.removed||[]).filter(x=>x!==id);
+  DB.exams.push({...p,preset:true}); save(); renderExamList();
+}
+$('sc-exam').addEventListener('change',()=>{const id=$('sc-exam').value; if(id&&!DB.exams.some(e=>e.id===id)){adoptPreset(id); fillExamSelect($('sc-exam'),false); $('sc-exam').value=id;} renderScoreList();updateScoreHint();});
 
 function addRecord(examId,name,ansRaw){
   const a=digits(ansRaw);
@@ -750,11 +765,13 @@ $('dt-demo').onclick=()=>{
 
 /* ================= 시작 ================= */
 load(); renderExamList(); updateExamHints();
-// 로이가 등록해 둔 시험(exams.json) 자동으로 불러오기
+// 로이가 넣어 둔 기출 시험(exams.json) — 성적 입력 탭 시험 목록에서 고르면 바로 쓸 수 있어요
 fetch('exams.json',{cache:'no-store'}).then(r=>r.ok?r.json():[]).then(list=>{
-  const removed=DB.removed||[]; let added=0;
-  (list||[]).forEach(e=>{ if(e&&e.id&&!removed.includes(e.id)&&!DB.exams.some(x=>x.id===e.id)){ DB.exams.push({...e,preset:true}); added++; } });
-  if(added){ save(); renderExamList(); fillExamSelect($('sc-exam'),true); }
+  PRESETS=(list||[]).filter(e=>e&&e.id&&e.key&&e.key.length===45);
+  // 이미 가져온 시험은 정답이 고쳐졌으면 같이 고쳐요
+  let ch=false; DB.exams.forEach((e,i)=>{ const p=e.preset&&PRESETS.find(x=>x.id===e.id); if(p&&(p.key!==e.key||String(p.three)!==String(e.three))){ DB.exams[i]={...e,key:p.key,three:p.three}; ch=true; } });
+  if(ch){ save(); renderExamList(); }
+  fillExamSelect($('sc-exam'),true); const c=$('preset-count'); if(c) c.textContent=PRESETS.length;
 }).catch(()=>{});
 </script>
 </body>
