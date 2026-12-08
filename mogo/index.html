@@ -66,6 +66,8 @@
   .strip div.ok{background:#e7f7ee}.strip div.ok b{color:#1a8f4c}
   .strip div.ng{background:#fdecec}.strip div.ng b{color:#d64545}
   .strip div.cur{outline:2px solid var(--accent)}
+  .strip.ovs div{cursor:pointer;user-select:none}
+  .strip.ovs div.ov{outline:2px solid #f0a020}
   @media (max-width:560px){.strip{grid-template-columns:repeat(9,minmax(0,1fr))}}
   .keyhelp{font-size:12.5px;color:var(--sub);background:#f3f5ff;border-radius:9px;padding:7px 11px;margin-bottom:8px;line-height:1.9}
   .keyhelp b{color:var(--main);margin-right:6px}
@@ -284,6 +286,11 @@
       <label>종합의견에 덧붙일 말 (선택)</label>
       <textarea id="rp-comment" placeholder="종합의견은 점수에 맞춰 자동으로 써져요. 여기에 적으면 그 뒤에 한 문단으로 덧붙어요."></textarea>
     </div>
+    <div style="margin-top:12px">
+      <label>채점 직접 고치기 (선택) — 문항을 누르면 정답↔오답이 바뀌어요. 한 번 더 누르면 원래 채점으로 돌아가요.</label>
+      <div class="strip ovs" id="rp-ov"></div>
+      <div class="hint" id="rp-ov-hint"></div>
+    </div>
     <div class="row" style="margin-top:12px">
       <button class="btn" id="rp-print">인쇄 / PDF 저장</button>
       <span class="hint">인쇄 창에서 'PDF로 저장'을 고르면 파일로 저장돼요.</span>
@@ -376,7 +383,9 @@ function scoreRecord(exam, rec){
   const res = {score:0, correct:[], area:{}, wrong:[]};
   AREAS.forEach(a=>res.area[a.key]={got:0,max:0,n:0,c:0});
   for(let q=1;q<=N;q++){
-    const ok = rec.answers[q-1]===exam.key[q-1];
+    const auto = rec.answers[q-1]===exam.key[q-1];
+    const o = rec.ov ? rec.ov[q] : undefined;
+    const ok = o===1 ? true : o===0 ? false : auto;
     const p = points(exam,q);
     res.correct.push(ok);
     if(ok) res.score+=p; else res.wrong.push(q);
@@ -650,6 +659,20 @@ $('rp-print').onclick=()=>{
   window.print(); setTimeout(()=>{document.title=old;},1000);
 };
 
+function renderOv(exam,rec){
+  const box=$('rp-ov'); if(!exam||!rec){box.innerHTML='';$('rp-ov-hint').textContent='';return;}
+  const s=scoreRecord(exam,rec), ov=rec.ov||{};
+  box.innerHTML=range(1,N).map(q=>`<div data-q="${q}" class="${s.correct[q-1]?'ok':'ng'}${ov[q]!=null?' ov':''}">${q}<b>${s.correct[q-1]?'O':'X'}</b></div>`).join('');
+  const ks=Object.keys(ov).map(Number).sort((a,b)=>a-b);
+  $('rp-ov-hint').textContent = ks.length? '직접 고친 문항(주황 테두리): '+ks.map(q=>`${q}번 ${ov[q]===1?'정답 처리':'오답 처리'}`).join(', ') : '';
+}
+$('rp-ov').addEventListener('click',e=>{
+  const c=e.target.closest('div[data-q]'); if(!c) return;
+  const exam=DB.exams.find(x=>x.id===$('rp-exam').value), rec=DB.records.find(x=>x.id===$('rp-student').value); if(!exam||!rec) return;
+  const q=+c.dataset.q; rec.ov=rec.ov||{};
+  if(rec.ov[q]!=null) delete rec.ov[q]; else rec.ov[q] = rec.answers[q-1]===exam.key[q-1] ? 0 : 1;
+  save(); renderReport();
+});
 function renderReportSelectors(){ fillExamSelect($('rp-exam'),true); fillStudentSelect(true); renderReport(); }
 function fillStudentSelect(keep){
   const sel=$('rp-student'), v=keep?sel.value:'';
@@ -722,6 +745,7 @@ function renderReport(){
   const box=$('report');
   const exam=DB.exams.find(e=>e.id===$('rp-exam').value);
   const rec=DB.records.find(r=>r.id===$('rp-student').value);
+  renderOv(exam,rec);
   if(!exam||!rec){box.innerHTML='<div class="empty">시험과 학생을 골라 주세요.</div>';$('rp-comment').value='';return;}
   if(document.activeElement!==$('rp-comment')) $('rp-comment').value=rec.comment||'';
   const me=scoreRecord(exam,rec);
@@ -793,8 +817,8 @@ function renderReport(){
   const today=new Date(); const dstr=`${today.getFullYear()}. ${today.getMonth()+1}. ${today.getDate()}.`;
   const listenGot=me.area.listen.got, listenMax=me.area.listen.max;
   const foot=(n)=>`<div class="rp-foot"><span>${n===1?'LILY ENGLISH · ACHIEVEMENT REPORT':nm+' · '+esc(exam.name)+' 성적 분석표'}</span><span>0${n}</span></div>`;
-  const row=q=>{ const ok=me.correct[q-1], a=rec.answers[q-1]; const p=points(exam,q);
-    return `<tr><td><b>${q}</b></td><td class="l">${QTYPE[q]}${three.includes(q)?'<span class="t3">3점</span>':''}</td><td>${circ(exam.key[q-1])}</td><td>${circ(a)}</td><td><span class="pill ${ok?'ok':(a==='0'?'bl':'ng')}">${ok?'정답':(a==='0'?'무응답':'오답')}</span></td><td><b>${ok?p:0}</b></td></tr>`; };
+  const row=q=>{ const ok=me.correct[q-1], a=rec.answers[q-1], fo=(rec.ov||{})[q]; const p=points(exam,q);
+    return `<tr><td><b>${q}</b></td><td class="l">${QTYPE[q]}${three.includes(q)?'<span class="t3">3점</span>':''}</td><td>${circ(exam.key[q-1])}</td><td>${circ(a)}</td><td><span class="pill ${ok?'ok':(a==='0'&&!fo?'bl':'ng')}">${fo===1?'정답 인정':fo===0?'오답 처리':ok?'정답':(a==='0'?'무응답':'오답')}</span></td><td><b>${ok?p:0}</b></td></tr>`; };
   const thead='<tr><th>번호</th><th>유형</th><th>정답</th><th>학생 답</th><th>결과</th><th>점수</th></tr>';
   const series=[{vals:meArea,color:'#8b7bd8',fill:'rgba(139,123,216,.22)',w:2,dots:true}];
   const gl=['1등급','2등급','3등급','4등급','5등급 이하'], gc=['#8b7bd8','#a99be6','#c5bbef','#ddd7f6','#efedf7'];
