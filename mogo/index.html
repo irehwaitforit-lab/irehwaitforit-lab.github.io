@@ -178,6 +178,7 @@
   <nav>
     <button data-tab="score" class="on">① 성적 입력</button>
     <button data-tab="report">② 성적표</button>
+    <button data-tab="hist">학생 기록</button>
     <button data-tab="exam">시험 직접 등록</button>
     <button data-tab="data">데이터</button>
   </nav>
@@ -289,6 +290,16 @@
     </div>
   </div>
   <div id="report"><div class="empty">시험과 학생을 골라 주세요.</div></div>
+</section>
+
+<!-- ===== 학생 기록 ===== -->
+<section class="tab" id="tab-hist">
+  <h2>학생 기록</h2>
+  <p class="desc">지금까지 입력한 학생이 전부 여기에 남아요. <b>성적표</b>를 누르면 언제든 다시 열어서 PDF로 저장할 수 있어요.</p>
+  <div class="card">
+    <div class="row"><input id="hs-q" placeholder="이름이나 시험으로 찾기" style="max-width:320px"><span class="hint" id="hs-stat"></span></div>
+    <div id="hs-list" style="margin-top:12px"></div>
+  </div>
 </section>
 
 <!-- ===== 데이터 ===== -->
@@ -480,6 +491,7 @@ function showTab(t){
   if(t==='score'){ renderScoreTab(); setTimeout(()=>$('sc-name').focus(),0); }
   if(t==='report') renderReportSelectors();
   if(t==='exam') renderExamList();
+  if(t==='hist') renderHist();
 }
 
 /* ================= 1. 시험 ================= */
@@ -570,7 +582,7 @@ function addRecord(examId,name,ansRaw){
   if(a.length!==45) return `${name}: 답안이 ${a.length}개예요 (45개 필요).`;
   if(/[6-9]/.test(a)) return `${name}: 답은 0~5만 쓸 수 있어요.`;
   const ex=DB.records.find(r=>r.examId===examId && r.name===name);
-  if(ex){ ex.answers=a; } else DB.records.push({id:uid(),examId,name,answers:a,comment:''});
+  if(ex){ ex.answers=a; ex.at=ex.at||Date.now(); } else DB.records.push({id:uid(),examId,name,answers:a,comment:'',at:Date.now()});
   return null;
 }
 $('sc-save').onclick=()=>{
@@ -594,7 +606,20 @@ $('sc-bulk-save').onclick=()=>{
   if(!errs.length) $('sc-bulk').value='';
   renderScoreList();
 };
-function deleteRecord(id){ if(!confirm('이 학생 성적을 지울까요?'))return; DB.records=DB.records.filter(r=>r.id!==id); save(); renderScoreList(); }
+function deleteRecord(id){ if(!confirm('이 학생 성적을 지울까요?'))return; DB.records=DB.records.filter(r=>r.id!==id); save(); renderScoreList(); renderHist(); }
+function renderHist(){
+  const box=$('hs-list'); if(!box) return; const q=$('hs-q').value.trim();
+  const fmt=t=>{ if(!t) return '-'; const d=new Date(t); return `${d.getFullYear()}. ${d.getMonth()+1}. ${d.getDate()}.`; };
+  let rows=DB.records.map(r=>{const exam=DB.exams.find(e=>e.id===r.examId); return exam?{r,exam,s:scoreRecord(exam,r)}:null;}).filter(Boolean);
+  $('hs-stat').textContent=`전체 ${rows.length}명`;
+  if(q) rows=rows.filter(x=>x.r.name.includes(q)||x.exam.name.includes(q));
+  rows.sort((a,b)=>(b.r.at||0)-(a.r.at||0)||a.r.name.localeCompare(b.r.name,'ko'));
+  if(!rows.length){ box.innerHTML=`<div class="empty">${q?'찾는 학생이 없어요.':'아직 입력한 학생이 없어요.'}</div>`; return; }
+  box.innerHTML=`<table class="list"><tr><th>이름</th><th>시험</th><th>점수</th><th>등급</th><th>입력한 날</th><th></th></tr>`+
+    rows.map(x=>`<tr><td><b>${esc(x.r.name)}</b></td><td>${esc(x.exam.name)}</td><td>${x.s.score}</td><td>${grade(x.s.score)}</td><td style="color:var(--sub)">${fmt(x.r.at)}</td>
+      <td style="text-align:right;white-space:nowrap"><button class="btn sm" onclick="openReport('${x.r.id}')">성적표</button> <button class="btn danger sm" onclick="deleteRecord('${x.r.id}')">삭제</button></td></tr>`).join('')+`</table>`;
+}
+$('hs-q').addEventListener('input',renderHist);
 function openReport(id){ const r=DB.records.find(x=>x.id===id); showTab('report'); $('rp-exam').value=r.examId; fillStudentSelect(); $('rp-student').value=id; renderReport(); }
 
 function renderScoreTab(){ fillExamSelect($('sc-exam'),true); renderScoreList(); }
@@ -617,9 +642,13 @@ $('rp-student').addEventListener('change',renderReport);
 $('rp-comment').addEventListener('input',()=>{
   const r=DB.records.find(x=>x.id===$('rp-student').value); if(!r) return;
   r.comment=$('rp-comment').value; save();
-  const t=document.querySelector('#report .tcomment'); if(t) t.textContent=r.comment||'—';
+  clearTimeout(window._rpT); window._rpT=setTimeout(renderReport,400);
 });
-$('rp-print').onclick=()=>window.print();
+$('rp-print').onclick=()=>{
+  const r=DB.records.find(x=>x.id===$('rp-student').value), e=DB.exams.find(x=>x.id===$('rp-exam').value);
+  const old=document.title; if(r&&e) document.title=`${r.name}_${e.name}_성적표`;
+  window.print(); setTimeout(()=>{document.title=old;},1000);
+};
 
 function renderReportSelectors(){ fillExamSelect($('rp-exam'),true); fillStudentSelect(true); renderReport(); }
 function fillStudentSelect(keep){
@@ -694,7 +723,7 @@ function renderReport(){
   const exam=DB.exams.find(e=>e.id===$('rp-exam').value);
   const rec=DB.records.find(r=>r.id===$('rp-student').value);
   if(!exam||!rec){box.innerHTML='<div class="empty">시험과 학생을 골라 주세요.</div>';$('rp-comment').value='';return;}
-  $('rp-comment').value=rec.comment||'';
+  if(document.activeElement!==$('rp-comment')) $('rp-comment').value=rec.comment||'';
   const me=scoreRecord(exam,rec);
   const g=grade(me.score);
   const meArea={}; AREAS.forEach(a=>meArea[a.key]=me.area[a.key].rate);
