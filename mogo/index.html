@@ -143,7 +143,7 @@
 <!-- ===== 1. 시험 등록 ===== -->
 <section class="tab on" id="tab-exam">
   <h2>시험 등록</h2>
-  <div class="keyhelp" style="margin-bottom:10px"><b>📚 기출은 등록할 필요 없어요</b> 2020~2026 교육청 학평·평가원 모평·수능 영어 <b id="preset-count">0</b>개 시험의 정답과 3점 문항을 로이가 넣어 뒀어요. <b>성적 입력</b> 탭 시험 목록에서 고르기만 하면 돼요. 여기는 사설 모고처럼 목록에 없는 시험만 직접 등록하는 곳이에요.</div>
+  <div class="keyhelp" style="margin-bottom:10px"><b>📚 기출은 등록할 필요 없어요</b> 2020~2026 고1·고2·고3 교육청 학평·평가원 모평·수능 영어 <b id="preset-count">0</b>개 시험의 정답과 3점 문항을 로이가 넣어 뒀어요. <b>성적 입력</b> 탭 시험 목록에서 고르기만 하면 돼요. 여기는 사설 모고처럼 목록에 없는 시험만 직접 등록하는 곳이에요.</div>
   <p class="desc">모의고사 정답과 3점 문항을 한 번만 넣어 두면, 학생 답안만 입력해도 자동 채점돼요. 전국 정답률을 넣으면 난이도 분석이 더 정확해져요.</p>
   <div class="card">
     <input type="hidden" id="ex-id">
@@ -165,7 +165,7 @@
       <details>
         <summary>+ 숫자로 붙여넣기 (해설지에서 복사할 때)</summary>
         <div style="margin-top:8px"><label>정답 45개</label><input id="ex-key" class="mono" placeholder="예: 345124532151234..."></div>
-        <div class="hint">붙여넣으면 위 OMR에 바로 체크돼요.</div>
+        <div class="hint">붙여넣으면 위 OMR에 바로 체크돼요. 해설지 정답표(“1 ② 2 ③ …”)를 통째로 복사해 붙여도 동그라미 번호만 읽어요.</div>
       </details>
     </div>
     <details style="margin-top:14px">
@@ -320,6 +320,8 @@ const uid = ()=>Math.random().toString(36).slice(2,10)+Date.now().toString(36).s
 const $ = id=>document.getElementById(id);
 const esc = s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const digits = s=>(s||'').replace(/[^0-9]/g,'');
+// 해설지 정답표를 통째로 붙여넣어도(예: "1 ② 2 ③ …") 동그라미 번호만 골라 읽어요
+const keyOf = ()=>{ const v=$('ex-key').value||''; return /[①②③④⑤]/.test(v) ? v.replace(/[^①②③④⑤]/g,'').replace(/[①②③④⑤]/g,c=>'①②③④⑤'.indexOf(c)+1) : digits(v); };
 const nums = s=>(s||'').split(/[^0-9.]+/).filter(x=>x!=='').map(Number);
 
 /* ================= 채점 로직 ================= */
@@ -422,8 +424,8 @@ $('ex-three').addEventListener('keydown',e=>{ if(e.key==='Enter'&&!e.isComposing
 buildOMR($('sc-omr'),false,()=>{ $('sc-ans').value=omrGet($('sc-omr')); updateScoreHint(); },()=>$('sc-save').click());
 $('sc-name').addEventListener('keydown',e=>{ if(e.key==='Enter'&&!e.isComposing){ e.preventDefault(); omrFocus($('sc-omr'),1); $('sc-omr').focus(); }});
 $('ex-name').addEventListener('keydown',e=>{ if(e.key==='Enter'&&!e.isComposing){ e.preventDefault(); omrFocus($('ex-omr'),1); $('ex-omr').focus(); }});
-$('ex-key').addEventListener('input',()=>omrSet($('ex-omr'),digits($('ex-key').value),null));
-$('ex-three').addEventListener('input',()=>omrSet($('ex-omr'),digits($('ex-key').value),nums($('ex-three').value)));
+$('ex-key').addEventListener('input',()=>omrSet($('ex-omr'),keyOf(),null));
+$('ex-three').addEventListener('input',()=>omrSet($('ex-omr'),keyOf(),nums($('ex-three').value)));
 function updateScoreHint(){
   const a=digits($('sc-ans').value).padEnd(45,'0').slice(0,45), n=filled(a);
   const exam=DB.exams.find(e=>e.id===$('sc-exam').value);
@@ -445,7 +447,7 @@ function showTab(t){
 
 /* ================= 1. 시험 ================= */
 function updateExamHints(){
-  const k=digits($('ex-key').value); const kn=filled(k); const ec=($('ex-omr')||{})._cur; $('ex-key-count').textContent=`정답 ${kn} / 45`+(kn===45?' ✓':'')+(ec&&ec<=45?` · 지금 ${ec}번`:'');
+  const k=keyOf(); const kn=filled(k); const ec=($('ex-omr')||{})._cur; $('ex-key-count').textContent=`정답 ${kn} / 45`+(kn===45?' ✓':'')+(ec&&ec<=45?` · 지금 ${ec}번`:'');
   const three=nums($('ex-three').value).filter(n=>n>=1&&n<=45);
   const t = 90 + new Set(three).size;
   $('ex-total').textContent=`3점 ${new Set(three).size}문항 → 총점 ${t}점`+(t===100?' ✓':' (100점이 되려면 3점 문항이 10개여야 해요)');
@@ -456,7 +458,7 @@ function updateExamHints(){
 $('ex-save').onclick=()=>{
   const msg=$('ex-msg'); msg.className='msg err';
   const name=$('ex-name').value.trim();
-  const key=digits($('ex-key').value);
+  const key=keyOf();
   const three=[...new Set(nums($('ex-three').value).filter(n=>n>=1&&n<=45))].sort((a,b)=>a-b);
   const rates=nums($('ex-natrates').value);
   if(!name){msg.textContent='시험 이름을 적어 주세요.';return;}
