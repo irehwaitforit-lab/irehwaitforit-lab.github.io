@@ -85,6 +85,9 @@
   table.bulk .prog.done{color:var(--good);font-weight:700}
   table.bulk .sc{font-size:13.5px;font-weight:700;white-space:nowrap}
   table.bulk tr.err input{border-color:var(--bad);background:#fff7f7}
+  .bk-live{position:sticky;bottom:8px;z-index:3;box-shadow:0 6px 24px rgba(30,40,80,.12);margin-top:12px;background:#fafbfe;border:1px solid var(--line);border-radius:12px;padding:10px 12px}
+  .bk-live .strip{margin-top:6px}
+  table.bulk tr.act td{background:#fffbea}
   table.bulk .x{border:0;background:none;color:#b0b4c3;font-size:16px;cursor:pointer;padding:6px}
   table.bulk .x:hover{color:var(--bad)}
   @media (max-width:640px){table.bulk thead{display:none}table.bulk tr{display:grid;grid-template-columns:28px 1fr 34px;gap:4px 6px;padding:8px 0;border-bottom:1px solid var(--line)}table.bulk td{border:0;padding:0}table.bulk td:nth-child(3){grid-column:1/-1}table.bulk td:nth-child(4),table.bulk td:nth-child(5){grid-column:span 1}}
@@ -294,6 +297,10 @@
         <thead><tr><th style="width:34px">#</th><th style="width:15%">이름</th><th>학생 답 (1번부터 숫자만, 안 푼 문항은 0)</th><th style="width:64px">진행</th><th style="width:96px">점수</th><th style="width:40px"></th></tr></thead>
         <tbody id="bk-body"></tbody>
       </table>
+      <div class="bk-live">
+        <div class="hint" id="bk-who">답을 치기 시작하면 여기에 정답·오답이 바로 표시돼요.</div>
+        <div class="strip" id="bk-strip"></div>
+      </div>
       <div class="row" style="margin-top:12px">
         <button class="btn ghost" id="bk-add">+ 줄 추가</button>
         <button class="btn" id="bk-save">다 저장하기</button>
@@ -673,7 +680,8 @@ function bkRow(name,ans){
     });
     bkNumber();
   });
-  a.addEventListener('input',()=>{ const d=a.value.replace(/[^0-5]/g,'').slice(0,45); const f=fmt5(d); if(a.value!==f) a.value=f; bkUpdate(tr); if(d.length===45) bkNext(tr); });
+  a.addEventListener('input',()=>{ const d=a.value.replace(/[^0-5]/g,'').slice(0,45); const f=fmt5(d); if(a.value!==f) a.value=f; bkUpdate(tr); bkLive(tr); if(d.length===45) setTimeout(()=>bkNext(tr),350); });
+  a.addEventListener('focus',()=>bkLive(tr)); n.addEventListener('focus',()=>bkLive(tr));
   a.addEventListener('keydown',e=>{ if(e.key==='Enter'&&!e.isComposing){ e.preventDefault(); bkNext(tr); }});
   tr.querySelector('.x').onclick=()=>{ tr.remove(); if(!$('bk-body').children.length) bkRow(); bkNumber(); };
   bkNumber(); bkUpdate(tr); return tr;
@@ -686,6 +694,16 @@ function bkUpdate(tr){
   const exam=DB.exams.find(e=>e.id===$('bk-exam').value);
   if(exam&&d.length===45){ const r=scoreRecord(exam,{answers:d}); sc.textContent=`${r.score}점 · ${grade(r.score)}등급`; sc.style.color=r.score>=80?'var(--good)':r.score>=60?'var(--ink)':'var(--bad)'; }
   else { sc.textContent='-'; sc.style.color=''; }
+}
+function bkLive(tr){
+  [...$('bk-body').children].forEach(r=>r.classList.toggle('act',r===tr));
+  const exam=DB.exams.find(e=>e.id===$('bk-exam').value);
+  const raw=digits(tr.querySelector('.bk-ans').value).slice(0,45), L=raw.length;
+  const nm=tr.querySelector('.bk-name').value.trim()||`${tr.querySelector('.no').textContent}번 줄`;
+  let wrong=0,right=0, h='';
+  for(let q=1;q<=45;q++){ const v=raw[q-1]; let c=''; if(v&&v!=='0'&&exam){ if(v===exam.key[q-1]){c='ok';right++;} else {c='ng';wrong++;} } if(q===L+1) c+=' cur'; h+=`<div class="${c}">${q}<b>${v&&v!=='0'?v:(v==='0'?'·':'&nbsp;')}</b></div>`; }
+  $('bk-strip').innerHTML=h;
+  $('bk-who').innerHTML=exam?`<b>${esc(nm)}</b> · ${L}/45 입력 · <span style="color:var(--good)">정답 ${right}</span> · <span style="color:var(--bad)">오답 ${wrong}</span>`:'시험을 먼저 골라 주세요.';
 }
 function bkAll(){ [...$('bk-body').children].forEach(bkUpdate); }
 $('bk-add').onclick=()=>{ bkRow().querySelector('.bk-name').focus(); };
